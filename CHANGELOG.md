@@ -1,3 +1,6 @@
+## [0.15.5]
+- Put files back after playback: playback replays on the real workspace files, which were left as the recording ended, losing later edits. Files are restored when playback stops or finishes, and after an interrupted playback (with confirmation).
+
 ## [0.15.4]
 - Support VS Code connected to WSL: record and play audio with the Windows ffmpeg.exe/ffplay.exe instead of WSLg's audio bridge (settings: `codio.wsl.useWindowsAudio`, `codio.wsl.windowsFFmpegPath`).
 - Keep code in sync with audio across recording pauses and at playback start.

@@ -1,4 +1,4 @@
-import { Position, Range } from 'vscode';
+import { Position, Range, Uri } from 'vscode';
 import { readFileSync } from 'fs';
 import { clearTimeout } from 'timers';
 import { AbortController } from 'node-abort-controller';
@@ -33,6 +33,23 @@ export default class EditorPlayer implements IMedia, IImport {
       this.destroy(); // @note Is this actually needed?
     }
     console.log('import', jsonPath, this.events);
+  }
+
+  /**
+   * File system paths of every file the codio's events touch.
+   * @returns Absolute paths.
+   */
+  touchedPaths(): string[] {
+    const paths: string[] = [];
+    this.events.forEach((event) => {
+      const data = event.data as { uri?: Uri; oldUri?: Uri; newUri?: Uri };
+      [data.uri, data.oldUri, data.newUri].forEach((uri) => {
+        if (uri && uri.scheme === 'file') {
+          paths.push(uri.fsPath);
+        }
+      });
+    });
+    return [...new Set(paths)];
   }
 
   /**

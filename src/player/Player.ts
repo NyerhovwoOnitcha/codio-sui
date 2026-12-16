@@ -1,13 +1,21 @@
 import EditorPlayer from '../editor/EditorPlayer';
 import ProgressTimer from '../ProgressTimer';
 import FSManager from '../filesystem/FSManager';
-import { commands, Disposable, TextEditorSelectionChangeEvent, TextEditorSelectionChangeKind, window } from 'vscode';
+import {
+  commands,
+  Disposable,
+  TextEditorSelectionChangeEvent,
+  TextEditorSelectionChangeKind,
+  window,
+  workspace,
+} from 'vscode';
 import AudioPlayer from '../audio/AudioPlayer';
 import SubtitlesPlayer from '../subtitles/SubtitlesPlayer';
 import Environment from '../environment/Environment';
 import DebugPlayer from '../debug/DebugPlayer';
 import { CODIO_FORMAT_VERSION } from '../recorder/Recorder';
 import { MESSAGES, MODAL_MESSAGE_OBJS, UI } from '../user_interface/messages';
+import WorkspaceSnapshot from './WorkspaceSnapshot';
 
 const IS_PLAYING = 'isPlaying';
 const IS_PAUSED = 'isPlayerPaused';
@@ -58,6 +66,10 @@ export default class Player {
 
     this.editorPlayer = new EditorPlayer(workspaceToPlayOn);
     this.editorPlayer.import(FSManager.editorPath(codioPath));
+
+    // Keep the files this codio changes as they are now, to put them back after playback.
+    await restoreWorkspace();
+    WorkspaceSnapshot.take(this.editorPlayer.touchedPaths());
 
     this.debugPlayer = new DebugPlayer();
     this.debugPlayer.import(FSManager.debugPath(this.codioPath));
@@ -153,10 +165,16 @@ export default class Player {
   /**
    * Stop the currently playing codio.
    */
-  stop(): void {
+  async stop(): Promise<void> {
     this.isPlaying = false;
     this.updateContext(IS_PLAYING, this.isPlaying);
     this.closeCodio();
+    // Let an event being processed finish before putting files back.
+    await new Promise((res) => setTimeout(res, 300));
+    const restored = await restoreWorkspace();
+    if (restored.length) {
+      UI.showMessage(`Codio put back ${restored.length} file(s) to how they were before playback.`);
+    }
   }
 
   /**
@@ -275,4 +293,25 @@ export default class Player {
 
     this.play(this.elapsedTimeMs);
   }
+}
+
+/**
+ * Put files changed by playback back to how they were before it started.
+ * Open editors with unsaved playback changes are reverted first so they reload cleanly.
+ * @returns Paths that were restored.
+ */
+export async function restoreWorkspace(): Promise<string[]> {
+  if (!WorkspaceSnapshot.isPending()) {
+    return [];
+  }
+
+  const paths = new Set(WorkspaceSnapshot.paths());
+  for (const td of workspace.textDocuments) {
+    if (td.isDirty && td.uri.scheme === 'file' && paths.has(td.uri.fsPath)) {
+      await window.showTextDocument(td.uri, { preview: false });
+      await commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+    }
+  }
+
+  return WorkspaceSnapshot.restore();
 }

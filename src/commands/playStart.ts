@@ -20,7 +20,7 @@ export default async function playStart(
 ): Promise<void> {
   try {
     if (player && player.isPlaying) {
-      player.stop();
+      await player.stop();
     }
 
     const path = fsManager.getUnzippedCodioFolder(codioUri);

@@ -1,4 +1,4 @@
-import { commands, ExtensionContext, Uri } from 'vscode';
+import { commands, ExtensionContext, Uri, window } from 'vscode';
 import { UI, MODAL_MESSAGE_OBJS, MESSAGES } from './user_interface/messages';
 import Player from './player/Player';
 import Recorder from './recorder/Recorder';
@@ -8,6 +8,8 @@ import { funcs, Commands } from './commands';
 import { getRecordProject } from './filesystem/workspace';
 import { containsFFmpeg, containsTar, isTreeItem, saveExtensionPath } from './utils';
 import Environment from './environment/Environment';
+import WorkspaceSnapshot from './player/WorkspaceSnapshot';
+import { restoreWorkspace } from './player/Player';
 
 const fsManager = new FSManager();
 const player = new Player();
@@ -25,6 +27,8 @@ export async function activate(context: ExtensionContext): Promise<void> {
   }
 
   saveExtensionPath(context.extensionPath);
+  WorkspaceSnapshot.setStorageFolder(context.globalStorageUri.fsPath);
+  offerInterruptedPlaybackRestore(); // Not awaited: a modal question must not hold up activation.
   await Environment.getInstance().resolveDependencies();
   UI.createStatusBar(context);
   registerTreeViews(fsManager, context.extensionPath);
@@ -127,4 +131,30 @@ export async function activate(context: ExtensionContext): Promise<void> {
 export function deactivate(): void {
   player.stop();
   recorder.stopRecording();
+}
+
+/**
+ * If VS Code closed during a playback, its files are still as the recording left them.
+ * Ask before restoring, since work may have been done on them since.
+ */
+async function offerInterruptedPlaybackRestore(): Promise<void> {
+  if (!WorkspaceSnapshot.isPending()) {
+    return;
+  }
+
+  const restore = 'Restore files';
+  const choice = await window.showWarningMessage(
+    'A Codio playback was interrupted, so some files may still be as the recording left them. ' +
+      'Restore them to how they were before that playback? Changes made to them since will be lost.',
+    { modal: true },
+    restore,
+    'Keep current files',
+  );
+
+  if (choice === restore) {
+    const restored = await restoreWorkspace();
+    window.showInformationMessage(`Codio restored ${restored.length} file(s).`);
+  } else if (choice) {
+    WorkspaceSnapshot.discard();
+  }
 }
