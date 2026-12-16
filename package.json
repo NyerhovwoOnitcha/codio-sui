@@ -14,7 +14,7 @@
   "bugs": {
     "url": "https://github.com/rbrisita/codio-sui/projects/2"
   },
-  "version": "0.14.36",
+  "version": "0.15.4",
   "license": "AGPL-3.0-only",
   "publisher": "rbrisita",
   "author": {
@@ -57,6 +57,21 @@
           "type": "string",
           "default": "rgb(255, 255, 255)",
           "description": "Codio light theme cursor color."
+        },
+        "codio.wsl.useWindowsAudio": {
+          "type": "boolean",
+          "default": true,
+          "description": "When VS Code is connected to WSL, record and play audio with the Windows ffmpeg.exe/ffplay.exe instead of WSLg's audio bridge."
+        },
+        "codio.wsl.windowsFFmpegPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the Windows ffmpeg.exe (Windows or WSL style). Leave empty to find it on PATH. ffplay.exe is expected in the same folder."
+        },
+        "codio.normalizeAudio": {
+          "type": "boolean",
+          "default": true,
+          "description": "Level the loudness of recorded audio when a recording stops, so quiet microphones are clearly heard."
         }
       }
     },

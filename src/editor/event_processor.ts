@@ -319,6 +319,23 @@ async function processRenameEvent(dre: DocumentRenameEvent) {
 async function processSaveEvent(de: DocumentEvent) {
   // Update file that could have been deleted before this event.
   const data = de.data;
+
+  // When the document is open, update and save it through the editor. Writing to disk
+  // first and then saving the open document races VS Code's file watcher and fails with
+  // "The content of the file is newer", most often while seeking through many events.
+  const td = getTextDocument(data.uri.path);
+  if (data.content && td && !td.isClosed) {
+    await window.showTextDocument(data.uri, { preview: false });
+    const ate = window.activeTextEditor;
+    if (ate.document.getText() !== data.content) {
+      await ate.edit((tee: TextEditorEdit) => {
+        tee.replace(new Range(new Position(0, 0), new Position(ate.document.lineCount, 0)), data.content);
+      });
+    }
+    await ate.document.save();
+    return;
+  }
+
   if (data.content) {
     /**
      * Workspace's setting's option:

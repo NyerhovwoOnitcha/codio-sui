@@ -10,6 +10,7 @@ import {
   ThemeIcon,
   Uri,
   ProgressLocation,
+  ThemeColor,
 } from 'vscode';
 import { Commands } from '../commands';
 import Player from '../player/Player';
@@ -93,7 +94,7 @@ export const choose = async (codiosMetadata: Codio[]): Promise<{ path: string; w
 };
 
 export const MESSAGES = {
-  startingToRecord: 'Starting to record.',
+  startingToRecord: 'Recording started.',
   recordingPaused: 'Recording paused.',
   recordingResumed: 'Recording resumed.',
   cantPlayWhileRecording: "Can't play codio while recording.",
@@ -156,6 +157,7 @@ export class ProgressObserver {
 
 class UIController {
   private statusBar: StatusBarItem;
+  private recorderStatusBar: StatusBarItem;
   private mds: MarkdownString;
 
   constructor() {
@@ -175,6 +177,12 @@ class UIController {
 
     this.statusBar = window.createStatusBarItem(StatusBarAlignment.Right, 101);
     context.subscriptions.push(this.statusBar);
+
+    // Recording gets its own item on the left, highlighted, so it is hard to miss.
+    this.recorderStatusBar?.dispose();
+    this.recorderStatusBar = window.createStatusBarItem('codio.recorder', StatusBarAlignment.Left, 10000);
+    this.recorderStatusBar.name = 'Codio Recorder';
+    context.subscriptions.push(this.recorderStatusBar);
   }
 
   showMessage(message: string): void {
@@ -281,29 +289,44 @@ class UIController {
    * @param recorder Recorder to get updatess from.
    */
   showRecorderStatusBar(recorder: Recorder): void {
-    this.mds.value = recorderUI(recorder);
-    this.statusBar.tooltip = this.mds;
-
-    recorder.onStateUpdate((isRecording, isPaused) => {
+    const bar = this.recorderStatusBar;
+    let currentSecs = 0;
+    const render = () => {
+      const time = this.getTimeDisplay(currentSecs) || '0s';
+      if (recorder.transition) {
+        bar.text = `$(loading~spin) ${recorder.transition} recording… ${
+          recorder.transition === 'Starting' ? '' : time
+        }`;
+        bar.backgroundColor = new ThemeColor('statusBarItem.warningBackground');
+        bar.command = undefined;
+      } else if (recorder.isPaused) {
+        bar.text = `$(debug-pause) Paused ${time} · click to resume`;
+        bar.backgroundColor = new ThemeColor('statusBarItem.warningBackground');
+        bar.command = Commands.RECORD_RESUME;
+      } else {
+        bar.text = `$(record) REC ${time}`;
+        bar.backgroundColor = new ThemeColor('statusBarItem.errorBackground');
+        bar.command = Commands.RECORD_PAUSE;
+      }
       this.mds.value = recorderUI(recorder);
-      this.statusBar.tooltip = this.mds;
-      this.statusBar.command = isPaused ? Commands.RECORD_RESUME : Commands.RECORD_PAUSE;
+      bar.tooltip = this.mds;
+    };
+
+    recorder.onStateUpdate(() => render());
+    recorder.onTimerUpdate(async (secs) => {
+      currentSecs = secs;
+      render();
     });
 
-    this.statusBar.command = Commands.RECORD_PAUSE;
-    this.statusBar.name = 'Codio Recorder';
-    this.statusBar.text = '$(pulse) Recording...';
-    this.statusBar.show();
+    render();
+    bar.show();
+  }
 
-    recorder.onTimerUpdate(async (currentSecs) => {
-      const display = this.getTimeDisplay(currentSecs);
-      this.statusBar.text = `$(pulse) Recording Codio $(mention) ${display}`;
-    });
-
-    recorder.process.then(() => {
-      this.clearStatusBar();
-      this.statusBar.hide();
-    });
+  /**
+   * Hide the recorder status bar item, e.g. when recording fails to start.
+   */
+  hideRecorderStatusBar(): void {
+    this.recorderStatusBar?.hide();
   }
 
   /**

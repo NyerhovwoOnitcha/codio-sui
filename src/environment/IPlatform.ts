@@ -3,6 +3,12 @@ import IDeviceParser from './IDeviceParser';
 
 export default interface IPlatform {
   /**
+   * True when pause/resume is done by stopping and starting a new audio segment
+   * instead of suspending the process. Segments are joined when recording stops.
+   */
+  readonly pausesBySegments?: boolean;
+
+  /**
    * Check if dependencies need to be installed.
    * @returns Resolve to true if all dependencies are available.
    */
@@ -12,8 +18,17 @@ export default interface IPlatform {
    * Record using dependencies according to OS type.
    * @param inputDevice Input device identifier to use.
    * @param filePath File path to save at.
+   * @returns Child process, its PID and optionally the epoch time in ms of the first captured sample
+   * and a function returning how many ms of audio have been captured so far.
    */
-  record(inputDevice: string, filePath: string): Promise<[ChildProcess, number]>;
+  record(inputDevice: string, filePath: string): Promise<[ChildProcess, number, number?, (() => number)?]>;
+
+  /**
+   * Optionally play given audio file from given time; ffplay is spawned directly when not implemented.
+   * @param filePath Audio file to play.
+   * @param timeMs Time in milliseconds to start from.
+   */
+  play?(filePath: string, timeMs: number): ChildProcess;
 
   /**
    * Pause given process ID according to OS type.

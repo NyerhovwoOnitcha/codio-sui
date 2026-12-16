@@ -23,7 +23,15 @@ export default async function recordStart(
     return;
   }
 
-  await recorder.startRecording();
+  // Show the status bar right away; it says 'Starting recording…' until audio is really recording.
   UI.showRecorderStatusBar(recorder);
+  try {
+    await recorder.startRecording();
+  } catch (e) {
+    UI.hideRecorderStatusBar();
+    UI.showMessage(`Recording failed to start: ${e}`);
+    return;
+  }
+  recorder.process.then(() => UI.hideRecorderStatusBar());
   UI.showMessage(MESSAGES.startingToRecord);
 }

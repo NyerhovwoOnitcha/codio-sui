@@ -22,6 +22,8 @@ export default class Player {
   totalMs: number;
   codioStartTimeMs: number;
   elapsedTimeMs = 0;
+  private playId = 0;
+  private mediaStarted = false;
 
   editorPlayer: EditorPlayer;
   debugPlayer: DebugPlayer;
@@ -109,17 +111,30 @@ export default class Player {
 
     console.log('play', timeMs);
 
-    this.codioStartTimeMs = Date.now(); // The editor adjusts events' time.
-    this.editorPlayer.start(timeMs);
-    this.debugPlayer.start(timeMs);
-    this.subtitlesPlayer.start(timeMs);
-    this.audioPlayer.start(timeMs);
-    this.timer.start(timeMs);
-
     this.isPlaying = true;
     this.updateContext(IS_PLAYING, this.isPlaying);
 
-    this.listenToInteractions();
+    // Start audio first and start everything else from where the audio actually is
+    // once it is heard, so start up delay doesn't put the code ahead of the voice.
+    const playId = ++this.playId;
+    this.elapsedTimeMs = timeMs;
+    this.mediaStarted = false;
+    this.audioPlayer.start(timeMs, (audioMs) => {
+      if (playId !== this.playId) {
+        return; // Paused, stopped or restarted while audio was starting.
+      }
+
+      const positionMs = Math.min(Math.max(audioMs, timeMs), this.totalMs ?? Infinity);
+      this.elapsedTimeMs = positionMs;
+      this.codioStartTimeMs = Date.now(); // The editor adjusts events' time.
+      this.mediaStarted = true;
+      this.editorPlayer.start(positionMs);
+      this.debugPlayer.start(positionMs);
+      this.subtitlesPlayer.start(positionMs);
+      this.timer.start(positionMs);
+
+      this.listenToInteractions();
+    });
   }
 
   /**
@@ -147,7 +162,17 @@ export default class Player {
   /**
    * Pause all media types: Editor, Audio, Subtitles, and Timer.
    */
+  /**
+   * Current playback position; it doesn't advance while audio is still starting.
+   * @returns Position in milliseconds.
+   */
+  private currentPositionMs(): number {
+    return this.mediaStarted ? this.elapsedTimeMs + (Date.now() - this.codioStartTimeMs) : this.elapsedTimeMs;
+  }
+
   private pauseMedia(): void {
+    this.playId++;
+    this.mediaStarted = false;
     this.editorPlayer.stop();
     this.debugPlayer.stop();
     this.audioPlayer.stop();
@@ -160,9 +185,9 @@ export default class Player {
    * Pause media, update relative active time, and update state.
    */
   pause(): void {
+    // How long has the codio been playing? Read before media stops.
+    this.elapsedTimeMs = this.currentPositionMs();
     this.pauseMedia();
-    // How long has the codio been playing?
-    this.elapsedTimeMs = this.elapsedTimeMs + (Date.now() - this.codioStartTimeMs);
     this.isPaused = true;
     this.updateContext(IS_PAUSED, this.isPaused);
   }
@@ -171,6 +196,7 @@ export default class Player {
    * Stop all media.
    */
   private closeCodio(): void {
+    this.playId++;
     this.timer.stop();
     this.editorPlayer.stop();
     this.debugPlayer.stop();
@@ -203,7 +229,7 @@ export default class Player {
   rewind(timeSecs: number): void {
     // Get relative time since play started if not paused.
     if (!this.isPaused) {
-      this.elapsedTimeMs = this.elapsedTimeMs + (Date.now() - this.codioStartTimeMs);
+      this.elapsedTimeMs = this.currentPositionMs();
     }
 
     // Get time from when/if the codio was paused.
@@ -221,7 +247,7 @@ export default class Player {
   forward(timeSecs: number): void {
     // Get relative time since play started if not paused.
     if (!this.isPaused) {
-      this.elapsedTimeMs = this.elapsedTimeMs + (Date.now() - this.codioStartTimeMs);
+      this.elapsedTimeMs = this.currentPositionMs();
     }
 
     // Get time from when/if the codio was paused.

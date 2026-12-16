@@ -7,6 +7,10 @@ export default async function recordSave(recorder: Recorder): Promise<void> {
   if (!recorder || !recorder.isRecording) {
     return;
   }
+  if (recorder.transition) {
+    UI.showMessage(`Codio is still ${recorder.transition.toLowerCase()} the recording, one moment…`);
+    return;
+  }
 
   try {
     const processedPaths = {};

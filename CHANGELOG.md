@@ -1,3 +1,10 @@
+## [0.15.4]
+- Support VS Code connected to WSL: record and play audio with the Windows ffmpeg.exe/ffplay.exe instead of WSLg's audio bridge (settings: `codio.wsl.useWindowsAudio`, `codio.wsl.windowsFFmpegPath`).
+- Keep code in sync with audio across recording pauses and at playback start.
+- Level recorded audio volume in the background after saving (setting: `codio.normalizeAudio`).
+- Faster saving, visible recording status bar timer and guarded pause/resume/save clicks.
+- Fix recording length showing 00:00:00 and "content of the file is newer" errors while seeking.
+
 ## [0.14.0]
 - Adding debug recording and playing.
 

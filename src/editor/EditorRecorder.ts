@@ -19,7 +19,7 @@ import {
 import { TextDecoder } from 'util';
 import serializeEvents from './serialize';
 import * as eventCreator from './event_creator';
-import { createEventsWithRelativeTime } from './event_time';
+import { createEventsWithRelativeTime, createEventWithModifiedTime } from './event_time';
 import { DocumentEvents } from './consts';
 import { schemeSupported } from '../utils';
 
@@ -701,6 +701,14 @@ export default class EditorRecorder implements IMedia, IExport {
       return;
     }
     this.removePathFromProcessing(td.uri.path);
+  }
+
+  /**
+   * Move recorded events later by given time, used to remove a pause from the timeline.
+   * @param timeMs Time in milliseconds to shift by.
+   */
+  shiftEvents(timeMs: number): void {
+    this.events = this.events.map((event) => createEventWithModifiedTime(event, event.data.time + timeMs));
   }
 
   /**

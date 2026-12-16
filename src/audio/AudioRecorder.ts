@@ -1,4 +1,6 @@
-import { ChildProcess } from 'child_process';
+import { ChildProcess, execFile } from 'child_process';
+import { renameSync, rmSync, writeFileSync } from 'fs';
+import { promisify } from 'util';
 import { getDeviceList } from '../utils';
 import Audio from './Audio';
 
@@ -17,6 +19,16 @@ enum State {
 export default class AudioRecorder extends Audio implements IMedia {
   private audioInputDevice: string;
   private state: State;
+  private segments: string[] = [];
+  private segmentStartedAt: number | undefined;
+  private segmentCapturedMs: (() => number) | undefined;
+
+  /**
+   * True when pausing ends the current audio segment instead of suspending the audio process.
+   */
+  get pausesBySegments(): boolean {
+    return !!this.iPlatform.pausesBySegments;
+  }
 
   async setDevice(prompt: (items: string[]) => Promise<string | undefined>): Promise<boolean> {
     if (this.iPlatform) {
@@ -35,17 +47,47 @@ export default class AudioRecorder extends Audio implements IMedia {
     }
   }
 
-  async start(): Promise<void> {
-    [this.currentAudioProcess, this.pid] = await this.iPlatform.record(this.audioInputDevice, this.audioFilePath);
+  /**
+   * Start recording audio.
+   * @returns Epoch time in ms of the first captured sample when the platform reports it.
+   */
+  async start(): Promise<number | undefined> {
+    this.segments = [];
+    return this.startSegment();
+  }
+
+  /**
+   * Start recording to the audio file, or to a new segment file when the platform pauses by segments.
+   */
+  private async startSegment(): Promise<number | undefined> {
+    const filePath = this.iPlatform.pausesBySegments
+      ? `${this.audioFilePath}.part${this.segments.length}.mp3`
+      : this.audioFilePath;
+    const [cp, pid, startedAt, capturedMs] = await this.iPlatform.record(this.audioInputDevice, filePath);
+    this.currentAudioProcess = cp;
+    this.pid = pid;
+    this.segmentStartedAt = startedAt;
+    this.segmentCapturedMs = capturedMs;
+    this.segments.push(filePath);
     this.state = State.RECORDING;
+    return startedAt;
   }
 
   /**
    * Pause when recording audio.
-   * @returns Void
+   * @returns Epoch time in ms when audio capture actually ended, when the platform reports it.
    */
-  async pause(): Promise<void> {
+  async pause(): Promise<number | undefined> {
     if (!this.state || this.state === State.PAUSE) {
+      return;
+    }
+
+    if (this.iPlatform.pausesBySegments) {
+      await this.quitProcess(this.currentAudioProcess);
+      this.state = State.PAUSE;
+      if (this.segmentStartedAt !== undefined && this.segmentCapturedMs) {
+        return this.segmentStartedAt + this.segmentCapturedMs();
+      }
       return;
     }
 
@@ -55,11 +97,15 @@ export default class AudioRecorder extends Audio implements IMedia {
 
   /**
    * Resume audio recording process.
-   * @returns Void
+   * @returns Epoch time in ms of the first sample captured after resuming, when the platform reports it.
    */
-  async resume(): Promise<void> {
+  async resume(): Promise<number | undefined> {
     if (this.state !== State.PAUSE) {
       return;
+    }
+
+    if (this.iPlatform.pausesBySegments) {
+      return this.startSegment();
     }
 
     await this.iPlatform.resume(this.pid);
@@ -70,8 +116,57 @@ export default class AudioRecorder extends Audio implements IMedia {
    * Stop audio process in regards to OS.
    */
   async stop(): Promise<void> {
-    const cp = this.currentAudioProcess;
+    if (this.state !== State.PAUSE) {
+      await this.quitProcess(this.currentAudioProcess);
+    }
 
+    // Joining copies audio without re-encoding, so stopping is quick. Volume levelling
+    // happens in the background after the recording is saved.
+    if (this.iPlatform.pausesBySegments) {
+      await this.joinSegments();
+    }
+
+    this.clear();
+  }
+
+  /**
+   * Join recorded segments into the audio file and remove them.
+   */
+  private async joinSegments(): Promise<void> {
+    if (this.segments.length === 1) {
+      renameSync(this.segments[0], this.audioFilePath);
+      return;
+    }
+
+    const listPath = `${this.audioFilePath}.segments.txt`;
+    writeFileSync(listPath, this.segments.map((path) => `file '${path.replace(/'/g, "'\\''")}'`).join('\n'));
+    try {
+      await promisify(execFile)('ffmpeg', [
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-f',
+        'concat',
+        '-safe',
+        '0',
+        '-i',
+        listPath,
+        '-c',
+        'copy',
+        '-y',
+        this.audioFilePath,
+      ]);
+    } finally {
+      rmSync(listPath, { force: true });
+    }
+    this.segments.forEach((path) => rmSync(path, { force: true }));
+  }
+
+  /**
+   * Quit given audio process cleanly and wait for it to exit.
+   * @param cp Audio process to quit.
+   */
+  private async quitProcess(cp: ChildProcess): Promise<void> {
     // Kill if VS Code process exits before audio process
     const killFunc = () => {
       this.iPlatform.kill(this.pid, cp);
@@ -104,8 +199,6 @@ export default class AudioRecorder extends Audio implements IMedia {
 
     this.quitRecording(cp);
     await p;
-
-    this.clear();
   }
 
   /**
@@ -134,6 +227,9 @@ export default class AudioRecorder extends Audio implements IMedia {
    */
   private clear(): void {
     this.currentAudioProcess = null;
+    this.segments = [];
+    this.segmentStartedAt = undefined;
+    this.segmentCapturedMs = undefined;
     this.state = State.NONE;
   }
 }

@@ -5,6 +5,10 @@ export default async function recordResume(recorder: Recorder): Promise<void> {
   try {
     // TODO: Don't think I need try and catch here
     if (recorder && recorder.isRecording) {
+      if (recorder.transition) {
+        UI.showMessage(`Codio is still ${recorder.transition.toLowerCase()} the recording, one moment…`);
+        return;
+      }
       await recorder.resume();
       UI.showMessage(MESSAGES.recordingResumed);
     }

@@ -63,6 +63,14 @@ export default class DebugRecorder implements IMedia, IExport {
   }
 
   /**
+   * Move recorded events later by given time, used to remove a pause from the timeline.
+   * @param timeMs Time in milliseconds to shift by.
+   */
+  shiftEvents(timeMs: number): void {
+    this.events = this.events.map((e) => ({ ...e, data: { ...e.data, time: e.data.time + timeMs } } as DebugEvent));
+  }
+
+  /**
    * Convert recorded event data times to relative times and create serialized events.
    * @returns JSON string of serialized events.
    */

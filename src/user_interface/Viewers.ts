@@ -88,8 +88,8 @@ class CodioItem extends vscode.TreeItem {
    * @returns ISO 8601 time format from given milliseconds.
    */
   private getTimeDescription(ms: number): string {
-    const roundedSec = Math.round(+('0.' + (ms % 1000))) * 1000;
-    const srt = parser.msToSrt(ms + roundedSec);
+    const roundedMs = Math.round((Number(ms) || 0) / 1000) * 1000;
+    const srt = parser.msToSrt(roundedMs);
     return `${srt.split(',')[0]}`;
   }
 
@@ -103,7 +103,7 @@ class CodioItem extends vscode.TreeItem {
       style: 'unit',
       unit: 'millisecond',
       unitDisplay: 'narrow',
-    }).format(ms);
+    }).format(Math.round(Number(ms) || 0));
   }
 }
 

@@ -1,6 +1,6 @@
 import { execFileSync } from 'child_process';
 import { lstatSync, readFileSync, rm, writeFileSync } from 'fs';
-import { dirname, sep } from 'path';
+import { sep } from 'path';
 import zlib = require('zlib');
 
 const tarFile = 'codio.tar';
@@ -8,6 +8,8 @@ const tarFile = 'codio.tar';
 const options = {
   params: {
     [zlib.constants.BROTLI_PARAM_MODE]: zlib.constants.BROTLI_MODE_TEXT,
+    // Default quality 11 takes seconds on already compressed MP3 audio for ~2% smaller files.
+    [zlib.constants.BROTLI_PARAM_QUALITY]: 5,
   },
 };
 
@@ -17,8 +19,8 @@ const options = {
  * @param dest Folder to save compress file to.
  */
 export function compress(src: string, dest: string): void {
-  const parentFolder = dirname(dest);
-  const tarPath = `${parentFolder}${sep}${tarFile}`;
+  // Unique per destination so a background re-save can't collide with another save.
+  const tarPath = `${dest}.tar`;
   archive(src, tarPath);
   const tarBuf = readFileSync(tarPath);
   const compressedContents = zlib.brotliCompressSync(tarBuf, options);
